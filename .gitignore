@@ -187,3 +187,6 @@ tasks.json
 #temp files
 temp
 __pycache__
+
+# Generated caches
+*.pyc.*

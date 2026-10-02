@@ -29,7 +29,7 @@ class Localizer:
             language: Опционально, код языка ('ENG' или 'RU').
                      Если не указан, определяется по системным настройкам.
         """
-        self.base_path = Path("files_for_the_project/localization")
+        self.base_path = Path(__file__).resolve().parent / "files_for_the_project" / "localization"
         self.language_files = {
             "RU": self.base_path / "RU.txt",
             "ENG": self.base_path / "ENG.txt"
@@ -70,7 +70,7 @@ class Localizer:
                 
     def _detect_system_language(self):
         """Определяет язык системы и возвращает соответствующий код."""
-        sys_lang = locale.getdefaultlocale()[0]
+        sys_lang = locale.getlocale()[0]
         return "ENG" if sys_lang and sys_lang.startswith("en") else "RU"
 
     def _load_language_file(self, lang_code):

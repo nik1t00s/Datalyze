@@ -12,10 +12,8 @@
 import pandas as pd
 from pathlib import Path
 from typing import Tuple
-from kaggle.api.kaggle_api_extended import KaggleApi
 import shutil
 
-shutil.rmtree("temp", ignore_errors=True)
 
 
 class DataImporterExporter:
@@ -132,6 +130,7 @@ class DataImporterExporter:
         dataset_url = input(f"{self.localizer.get_string(28)}: ").strip()
 
         try:
+            from kaggle.api.kaggle_api_extended import KaggleApi
             api = KaggleApi()
             api.authenticate()
 

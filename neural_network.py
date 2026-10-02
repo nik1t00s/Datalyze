@@ -21,53 +21,45 @@ class CancerPredictor:
         self.feature_names = None
 
     def preprocess_data(self, df, target_column=None):
-        df = df.copy()
-        df = df.replace([np.inf, -np.inf], np.nan).dropna()
+        df = df.copy().replace([np.inf, -np.inf], np.nan).dropna()
+        if target_column is not None:
+            if target_column not in df.columns:
+                raise ValueError(f"Целевая колонка не найдена: {target_column}")
+            feature_columns = [column for column in df.columns
+                               if column != target_column and column not in ('Cancer_Type', 'Mutation_Type')]
+            if not feature_columns:
+                raise ValueError("Нет признаков для обработки.")
+            self.feature_names = feature_columns
+            features = df[feature_columns]
+            target = self.label_encoder.fit_transform(df[target_column])
+            train, test, y_train, y_test = train_test_split(
+                features, target, test_size=0.2, random_state=42)
+            numeric = train.select_dtypes(include=['number']).columns.tolist()
+            categorical = train.select_dtypes(include=['object', 'string', 'category']).columns.tolist()
+            self.numeric_columns = numeric
+            self.categorical_columns = categorical
+            if numeric:
+                self.scaler.fit(train[numeric])
+            if categorical:
+                self.encoder.fit(train[categorical])
+            return self._transform_features(train), self._transform_features(test), y_train, y_test
+        return self._transform_features(df), None
 
-        categorical_cols = df.select_dtypes(include=['object']).columns.tolist()
-        numeric_cols = df.select_dtypes(include=['number']).columns.tolist()
-
-        if target_column:
-            if target_column in categorical_cols:
-                categorical_cols.remove(target_column)
-            if target_column in numeric_cols:
-                numeric_cols.remove(target_column)
-
-        for col in ['Cancer_Type', 'Mutation_Type']:
-            if col != target_column:
-                if col in categorical_cols:
-                    categorical_cols.remove(col)
-                if col in numeric_cols:
-                    numeric_cols.remove(col)
-
-        X_cat = np.array([])
-        if categorical_cols:
-            if not hasattr(self.encoder, 'categories_'):
-                self.encoder.fit(df[categorical_cols])
-            X_cat = self.encoder.transform(df[categorical_cols]).toarray()
-
-        X_num = np.array([])
-        if numeric_cols:
-            if not hasattr(self.scaler, 'scale_'):
-                self.scaler.fit(df[numeric_cols])
-            X_num = self.scaler.transform(df[numeric_cols])
-
-        if X_cat.size and X_num.size:
-            X = np.hstack([X_num, X_cat])
-        elif X_num.size:
-            X = X_num
-        elif X_cat.size:
-            X = X_cat
-        else:
-            raise ValueError("Нет признаков для обработки.")
-
-        if not target_column:
-            return X, None
-
-        y = self.label_encoder.fit_transform(df[target_column])
-        return train_test_split(X, y, test_size=0.2, random_state=42)
-
-
+    def _transform_features(self, frame):
+        numeric = getattr(self, 'numeric_columns', list(getattr(self.scaler, 'feature_names_in_', [])))
+        categorical = getattr(self, 'categorical_columns', list(getattr(self.encoder, 'feature_names_in_', [])))
+        required = numeric + categorical
+        missing = [column for column in required if column not in frame.columns]
+        if missing:
+            raise ValueError("Не хватает признаков: " + ", ".join(missing))
+        parts = []
+        if numeric:
+            parts.append(self.scaler.transform(frame[numeric]))
+        if categorical:
+            parts.append(self.encoder.transform(frame[categorical]).toarray())
+        if not parts:
+            raise ValueError("Сначала подготовьте обучающие данные.")
+        return np.hstack(parts)
 
     def train(self, X_train, y_train):
         self.model.fit(X_train, y_train)

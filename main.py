@@ -26,7 +26,7 @@ import numpy as np
 import os
 
 class MainApplication:
-    def __init__(self):
+    def __init__(self, interactive=True):
         """Инициализирует главное приложение.
 
         Создает:
@@ -36,10 +36,12 @@ class MainApplication:
         """
         self.df = pd.DataFrame()  # Initialize empty DataFrame
         self.localizer = Localizer()
-        self._offer_language_switch()
+        if interactive:
+            self._offer_language_switch()
         self._init_components()
-        self._show_welcome()
-        self.run()
+        if interactive:
+            self._show_welcome()
+            self.run()
 
     def _init_components(self):
         """Инициализирует основные компоненты приложения.

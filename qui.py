@@ -1,5 +1,6 @@
 # gui.py
 import sys
+from desktop_theme import apply_theme
 import os
 import pandas as pd
 from PyQt6.QtWidgets import (
@@ -7,7 +8,7 @@ from PyQt6.QtWidgets import (
     QFileDialog, QComboBox, QDialog, QLineEdit, QFormLayout, QTableView,
     QTabWidget, QLabel, QProgressBar
 )
-from PyQt6.QtCore import Qt, QAbstractTableModel, QThread, pyqtSignal, QObject
+from PyQt6.QtCore import QTimer, Qt, QAbstractTableModel, QThread, pyqtSignal, QObject
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from main import MainApplication
@@ -44,6 +45,7 @@ class Worker(QObject):
     finished = pyqtSignal()
     progress = pyqtSignal(int)
     result = pyqtSignal(object)
+    failed = pyqtSignal(str)
 
     def __init__(self, task, *args):
         super().__init__()
@@ -54,6 +56,8 @@ class Worker(QObject):
         try:
             result = self.task(*self.args)
             self.result.emit(result)
+        except Exception as error:
+            self.failed.emit(str(error))
         finally:
             self.finished.emit()
 
@@ -68,6 +72,7 @@ class MainWindow(QMainWindow):
         self.progress_bar = QProgressBar()
         self.statusBar().addPermanentWidget(self.progress_bar)
         self.progress_bar.hide()
+        apply_theme(self, 'Datalyze', 'Исследуйте данные и находите закономерности.', ('import_btn','plot_btn'))
 
     def initUI(self):
         self.setWindowTitle("Medical Data Analyzer")
@@ -102,6 +107,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.table_btn)
         layout.addWidget(self.exit_btn)
 
+        layout.addStretch(1)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
         self.main_tab.setLayout(layout)
 
     def setup_nn_tab(self):
@@ -110,6 +118,9 @@ class MainWindow(QMainWindow):
         self.predict_btn = QPushButton(self.tr("Predict New Data"))
         layout.addWidget(self.nn_btn)
         layout.addWidget(self.predict_btn)
+        layout.addStretch(1)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
         self.nn_tab.setLayout(layout)
 
     def setup_visualization_tab(self):
@@ -146,7 +157,6 @@ class MainWindow(QMainWindow):
     def change_language(self):
         lang = "RU" if self.lang_combo.currentIndex() == 1 else "ENG"
         self.app_logic.localizer.language = lang
-        self.app_logic.localizer.load_strings()
         self.update_texts()
 
     def update_texts(self):
@@ -165,23 +175,56 @@ class MainWindow(QMainWindow):
         file_path, _ = QFileDialog.getOpenFileName(
             self, self.tr("Select File"), "", "CSV Files (*.csv);;Excel Files (*.xlsx)")
         if file_path:
-            self.start_loading_animation()
-            self.run_async_task(self.app_logic.importer.import_data, file_path)
+            self.run_async_task(self._import_file, file_path)
 
-    def run_async_task(self, task, *args):
-        self.thread = QThread()
+    def run_async_task(self, task, *args, on_result=None):
+        if getattr(self, "_busy", False):
+            return
+        self._busy = True
+        self.start_loading_animation()
+        for button in (self.import_btn, self.nn_btn, self.predict_btn, self.plot_btn):
+            button.setEnabled(False)
+        self.thread = QThread(self)
         self.worker = Worker(task, *args)
         self.worker.moveToThread(self.thread)
-
         self.thread.started.connect(self.worker.run)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.result.connect(on_result or self.handle_task_result)
+        self.worker.failed.connect(self._task_failed)
+        self.thread.finished.connect(self._task_done)
         self.thread.finished.connect(self.thread.deleteLater)
-        self.worker.result.connect(self.handle_task_result)
-
         self.thread.start()
-        self.progress_bar.show()
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
+    @staticmethod
+    def _import_file(path):
+        file = __import__("pathlib").Path(path)
+        if file.suffix.lower() == ".csv":
+            return True, pd.read_csv(file)
+        if file.suffix.lower() in {".xlsx", ".xls"}:
+            return True, pd.read_excel(file)
+        raise ValueError("Поддерживаются CSV и Excel.")
+
+    def _task_failed(self, message):
+        QMessageBox.critical(self, "Не удалось выполнить операцию", message)
+
+    def _task_done(self):
+        self._busy = False
+        self.progress_bar.hide()
+        QApplication.restoreOverrideCursor()
+        for button in (self.import_btn, self.nn_btn, self.predict_btn, self.plot_btn):
+            button.setEnabled(True)
+
+    def handle_training_result(self, result):
+        self.app_logic.gui_predictor = result["predictor"]
+        QMessageBox.information(self, "Модель обучена", f"Точность на тестовой выборке: {result['accuracy']:.1%}")
+
+    def closeEvent(self, event):
+        if getattr(self, "_busy", False):
+            event.ignore()
+            QMessageBox.information(self, "Операция выполняется", "Дождитесь завершения операции перед закрытием.")
+        else:
+            event.accept()
 
     def handle_task_result(self, result):
         success, df = result
@@ -190,8 +233,6 @@ class MainWindow(QMainWindow):
             self.update_visualization_controls()
             QMessageBox.information(self, self.tr("Success"),
                                     self.tr("Loaded {} rows").format(len(df)))
-        self.progress_bar.hide()
-        QApplication.restoreOverrideCursor()
 
     def show_table(self):
         if self.app_logic.df.empty:
@@ -228,20 +269,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, self.tr("Error"), str(e))
 
     def run_async_plot_task(self, x_col, y_col, plot_type):
-        self.thread = QThread()
-        self.worker = Worker(
-            self.app_logic.visualizer._plot_chart,
-            self.app_logic.df, plot_type, x_col, [y_col]
-        )
-        self.worker.moveToThread(self.thread)
-
-        self.thread.started.connect(self.worker.run)
-        self.worker.finished.connect(self.thread.quit)
-        self.worker.finished.connect(self.worker.deleteLater)
-        self.thread.finished.connect(self.thread.deleteLater)
-        self.worker.result.connect(lambda: self.update_plot(x_col, y_col, plot_type))
-
-        self.thread.start()
+        QTimer.singleShot(0, lambda: self.update_plot(x_col, y_col, plot_type))
 
     def update_plot(self, x_col, y_col, plot_type):
         try:
@@ -306,12 +334,12 @@ class NeuralNetworkDialog(QDialog):
             activation = self.activation.text()
             learning_rate = float(self.learning_rate.text())
 
-            self.parent.start_loading_animation()
             self.parent.run_async_task(
                 self.train_model_task,
                 hidden_layers,
                 activation,
-                learning_rate
+                learning_rate,
+                on_result=self.parent.handle_training_result
             )
         except Exception as e:
             QMessageBox.critical(self, self.tr("Error"), str(e))
@@ -327,7 +355,7 @@ class NeuralNetworkDialog(QDialog):
             self.parent.app_logic.df, "Cancer_Type"
         )
         predictor.train(X_train, y_train)
-        return predictor.evaluate(X_test, y_test)
+        return {"predictor": predictor, "accuracy": predictor.evaluate(X_test, y_test)}
 
 
 class PredictDialog(QDialog):
@@ -341,9 +369,10 @@ class PredictDialog(QDialog):
         layout = QFormLayout()
 
         self.inputs = {}
-        valid_columns = [
+        predictor = getattr(self.app_logic, 'gui_predictor', None)
+        valid_columns = getattr(predictor, 'feature_names', None) or [
             col for col in self.app_logic.df.columns
-            if col not in ['Cancer_Type', 'Mutation_Type', 'Risk_Level']
+            if col not in ['Cancer_Type', 'Mutation_Type']
         ]
 
         for col in valid_columns:
@@ -357,20 +386,27 @@ class PredictDialog(QDialog):
         self.setLayout(layout)
 
     def run_prediction(self):
+        predictor = getattr(self.app_logic, "gui_predictor", None)
+        if predictor is None:
+            QMessageBox.information(self, "Нужна модель", "Сначала обучите модель на вкладке Neural Network.")
+            return
         try:
             new_data = {}
-            for col, widget in self.inputs.items():
-                dtype = self.app_logic.df[col].dtype
-                value = widget.text()
-                new_data[col] = [float(value)] if pd.api.types.is_numeric_dtype(dtype) else [value]
+            for column, widget in self.inputs.items():
+                value = widget.text().strip()
+                new_data[column] = [float(value)] if pd.api.types.is_numeric_dtype(self.app_logic.df[column].dtype) else [value]
+            self.parent().run_async_task(self._predict, predictor, pd.DataFrame(new_data), on_result=self._show_prediction)
+        except Exception as error:
+            QMessageBox.critical(self, "Ошибка ввода", str(error))
 
-            self.parent().start_loading_animation()
-            self.parent().run_async_task(
-                self.app_logic._predict_new_data
-            )
-            QMessageBox.information(self, self.tr("Success"), self.tr("Prediction completed"))
-        except Exception as e:
-            QMessageBox.critical(self, self.tr("Error"), str(e))
+    @staticmethod
+    def _predict(predictor, frame):
+        features, _ = predictor.preprocess_data(frame)
+        encoded = predictor.model.predict(features)
+        return str(predictor.label_encoder.inverse_transform(encoded)[0])
+
+    def _show_prediction(self, prediction):
+        QMessageBox.information(self, "Результат модели", prediction)
 
 
 def run_gui(app_logic):
@@ -381,5 +417,5 @@ def run_gui(app_logic):
 
 
 if __name__ == "__main__":
-    app_logic = MainApplication()
+    app_logic = MainApplication(interactive=False)
     run_gui(app_logic)

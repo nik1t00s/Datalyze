@@ -1,2 +1,9 @@
-# To ensure app dependencies are ported from your virtual environment/host machine into your container, run 'pip freeze > requirements.txt' in the terminal to overwrite this file
-pandas numpy scikit-learn matplotlib joblib tabulate kaggle openpyxl
+pandas
+numpy
+scikit-learn
+matplotlib
+joblib
+tabulate
+kaggle
+openpyxl
+PyQt6
