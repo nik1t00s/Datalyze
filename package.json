@@ -1,0 +1,54 @@
+{
+  "name": "datalyze",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Локальная мастерская данных и исследовательских моделей",
+  "main": "desktop/main.cjs",
+  "author": "nik1t00s",
+  "scripts": {
+    "start": "npm run build && electron .",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test:ui": "playwright test",
+    "backend:build": "node scripts/build-backend.cjs",
+    "dist": "npm run build && npm run backend:build && electron-builder --dir --win && node scripts/clean.cjs --after-build",
+    "clean": "node scripts/clean.cjs"
+  },
+  "devDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "lucide-react": "1.56.0",
+    "vite": "8.3.4",
+    "@vitejs/plugin-react": "6.1.2",
+    "typescript": "7.0.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "electron": "44.7.1",
+    "electron-builder": "26.15.3",
+    "@playwright/test": "1.64.0",
+    "prettier": "3.9.10"
+  },
+  "build": {
+    "appId": "com.nik1t00s.datalyze",
+    "productName": "Datalyze",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**/*",
+      "renderer/**/*",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build/backend/datalyze-backend",
+        "to": "backend"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signExecutable": false
+    }
+  }
+}

@@ -6,16 +6,19 @@ from sklearn.preprocessing import OneHotEncoder
 import numpy as np
 import joblib
 
+
 class CancerPredictor:
-    def __init__(self, hidden_layer_sizes=(100,), activation='relu', learning_rate_init=0.001):
+    def __init__(
+        self, hidden_layer_sizes=(100,), activation="relu", learning_rate_init=0.001
+    ):
         self.model = MLPClassifier(
             hidden_layer_sizes=hidden_layer_sizes,
             activation=activation,
             learning_rate_init=learning_rate_init,
             max_iter=200,
-            random_state=42
+            random_state=42,
         )
-        self.encoder = OneHotEncoder(handle_unknown='ignore')
+        self.encoder = OneHotEncoder(handle_unknown="ignore")
         self.scaler = RobustScaler()
         self.label_encoder = LabelEncoder()
         self.feature_names = None
@@ -25,29 +28,47 @@ class CancerPredictor:
         if target_column is not None:
             if target_column not in df.columns:
                 raise ValueError(f"Целевая колонка не найдена: {target_column}")
-            feature_columns = [column for column in df.columns
-                               if column != target_column and column not in ('Cancer_Type', 'Mutation_Type')]
+            feature_columns = [
+                column
+                for column in df.columns
+                if column != target_column
+                and column not in ("Cancer_Type", "Mutation_Type")
+            ]
             if not feature_columns:
                 raise ValueError("Нет признаков для обработки.")
             self.feature_names = feature_columns
             features = df[feature_columns]
             target = self.label_encoder.fit_transform(df[target_column])
             train, test, y_train, y_test = train_test_split(
-                features, target, test_size=0.2, random_state=42)
-            numeric = train.select_dtypes(include=['number']).columns.tolist()
-            categorical = train.select_dtypes(include=['object', 'string', 'category']).columns.tolist()
+                features, target, test_size=0.2, random_state=42
+            )
+            numeric = train.select_dtypes(include=["number"]).columns.tolist()
+            categorical = train.select_dtypes(
+                include=["object", "string", "category"]
+            ).columns.tolist()
             self.numeric_columns = numeric
             self.categorical_columns = categorical
             if numeric:
                 self.scaler.fit(train[numeric])
             if categorical:
                 self.encoder.fit(train[categorical])
-            return self._transform_features(train), self._transform_features(test), y_train, y_test
+            return (
+                self._transform_features(train),
+                self._transform_features(test),
+                y_train,
+                y_test,
+            )
         return self._transform_features(df), None
 
     def _transform_features(self, frame):
-        numeric = getattr(self, 'numeric_columns', list(getattr(self.scaler, 'feature_names_in_', [])))
-        categorical = getattr(self, 'categorical_columns', list(getattr(self.encoder, 'feature_names_in_', [])))
+        numeric = getattr(
+            self, "numeric_columns", list(getattr(self.scaler, "feature_names_in_", []))
+        )
+        categorical = getattr(
+            self,
+            "categorical_columns",
+            list(getattr(self.encoder, "feature_names_in_", [])),
+        )
         required = numeric + categorical
         missing = [column for column in required if column not in frame.columns]
         if missing:
@@ -70,11 +91,13 @@ class CancerPredictor:
 
     def save_model(self, path):
         to_dump = {
-            'model': self.model,
-            'encoder': self.encoder,
-            'scaler': self.scaler,
-            'label_encoder': self.label_encoder,
-            'feature_names': self.feature_names
+            "model": self.model,
+            "encoder": self.encoder,
+            "scaler": self.scaler,
+            "label_encoder": self.label_encoder,
+            "feature_names": self.feature_names,
+            "numeric_columns": getattr(self, "numeric_columns", []),
+            "categorical_columns": getattr(self, "categorical_columns", []),
         }
         joblib.dump(to_dump, path)
 
@@ -82,14 +105,21 @@ class CancerPredictor:
     def load_model(path):
         loaded = joblib.load(path)
         predictor = CancerPredictor(
-            hidden_layer_sizes=loaded['model'].hidden_layer_sizes,
-            activation=loaded['model'].activation,
-            learning_rate_init=loaded['model'].learning_rate_init
+            hidden_layer_sizes=loaded["model"].hidden_layer_sizes,
+            activation=loaded["model"].activation,
+            learning_rate_init=loaded["model"].learning_rate_init,
         )
-        predictor.model = loaded['model']
-        predictor.encoder = loaded['encoder']
-        predictor.scaler = loaded['scaler']
-        predictor.label_encoder = loaded['label_encoder']
-        predictor.feature_names = loaded['feature_names']
-        
+        predictor.model = loaded["model"]
+        predictor.encoder = loaded["encoder"]
+        predictor.scaler = loaded["scaler"]
+        predictor.label_encoder = loaded["label_encoder"]
+        predictor.feature_names = loaded["feature_names"]
+        predictor.numeric_columns = loaded.get(
+            "numeric_columns", list(getattr(predictor.scaler, "feature_names_in_", []))
+        )
+        predictor.categorical_columns = loaded.get(
+            "categorical_columns",
+            list(getattr(predictor.encoder, "feature_names_in_", [])),
+        )
+
         return predictor

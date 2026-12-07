@@ -12,8 +12,6 @@
 import pandas as pd
 from pathlib import Path
 from typing import Tuple
-import shutil
-
 
 
 class DataImporterExporter:
@@ -91,9 +89,9 @@ class DataImporterExporter:
                 return False, pd.DataFrame()
 
             try:
-                if file_path.suffix == '.csv':
+                if file_path.suffix == ".csv":
                     df = pd.read_csv(file_path)
-                elif file_path.suffix in ('.xlsx', '.xls'):
+                elif file_path.suffix in (".xlsx", ".xls"):
                     df = pd.read_excel(file_path)
                 else:
                     print(self.localizer.get_string(23))
@@ -107,101 +105,42 @@ class DataImporterExporter:
             print(f"\n{self.localizer.get_string(15)}")
             return False, pd.DataFrame()
 
-    def _kaggle_import(self) -> Tuple[bool, pd.DataFrame]:
-        """Загружает датасет с Kaggle через API.
-
-        Workflow:
-            1. Запрашивает URL датасета
-            2. Аутентифицируется в Kaggle API
-            3. Скачивает и распаковывает архив
-            4. Загружает первый найденный CSV-файл
-
-        Returns:
-            Tuple[bool, pd.DataFrame]:
-                - bool: Успешность операции
-                - pd.DataFrame: Загруженные данные
-
-        Raises:
-            Exception: При ошибках API или загрузки файлов
-        """
-        print(f"\n{self.localizer.get_string(26)}")
-        print(f"{self.localizer.get_string(27)}\n")
-
-        dataset_url = input(f"{self.localizer.get_string(28)}: ").strip()
+    def _kaggle_import(self):
+        """Прежний CLI использует новый ограниченный импорт во временной папке."""
+        from backend.jobs import kaggle
+        from backend.data import read
+        import io, tempfile, zipfile
 
         try:
-            from kaggle.api.kaggle_api_extended import KaggleApi
-            api = KaggleApi()
-            api.authenticate()
-
-            parts = dataset_url.split('/')
-            dataset_name = parts[-1]
-            user = parts[-2]
-
-            print(self.localizer.get_string(30))
-            api.dataset_download_files(f"{user}/{dataset_name}", path="temp", unzip=True)
-
-            csv_files = list(Path("temp").glob("*.csv"))
-
-            if csv_files:
-                df = pd.read_csv(csv_files[0])
-                shutil.rmtree("temp")
-                return True, df
-            return False, pd.DataFrame()
-        except Exception as e:
-            print(f"{self.localizer.get_string(33)}: {str(e)}")
+            reference = input("Kaggle owner/dataset: ").strip()
+            downloaded = kaggle(reference, lambda fraction, message: print(message))
+            files = downloaded["files"]
+            for index, name in enumerate(files, 1):
+                print(f"{index}. {name}")
+            index = 0 if len(files) == 1 else int(input("Номер таблицы: ")) - 1
+            if not 0 <= index < len(files):
+                raise ValueError("Неверный номер таблицы.")
+            with tempfile.TemporaryDirectory(prefix="datalyze-cli-") as folder:
+                selected = files[index]
+                path = Path(folder) / Path(selected).name
+                with zipfile.ZipFile(io.BytesIO(downloaded["bytes"])) as archive:
+                    path.write_bytes(archive.read(selected))
+                frame, _ = read(path)
+                return True, frame
+        except Exception as error:
+            print(f"Не удалось импортировать Kaggle: {error}")
             return False, pd.DataFrame()
 
-    def _export_data(self) -> Tuple[bool, pd.DataFrame]:
-        """Экспортирует данные в файл с проверкой пути.
-
-        Supported Formats:
-            - CSV (.csv)
-            - Excel (.xlsx)
-
-        Returns:
-            Tuple[bool, pd.DataFrame]:
-                - bool: Успешность операции
-                - pd.DataFrame: Текущие данные (не изменяются)
-
-        Raises:
-            Exception: При ошибках сохранения файла
-        """
-
-        if self.main_app.df.empty:
-            print(self.localizer.get_string(10))
-            return False, self.main_app.df
+    def _export_data(self):
+        """Экспорт всех исходных колонок без замены занятого имени."""
+        from backend.data import export
 
         try:
-            path = input(f"{self.localizer.get_string(34)}: ").strip()
-            filename = input(f"{self.localizer.get_string(35)}: ").strip()
-            file_format = input(f"{self.localizer.get_string(36)}: ").lower().strip()
-
-            required_columns = ['Mutation_Type', 'Cancer_Type'] + self.main_app.predictor.feature_names
-            if not all(col in self.main_app.df.columns for col in required_columns):
-                print(self.localizer.get_string(403))
-                return False, self.main_app.df
-
-            export_path = Path(path) / f"{filename}.{file_format}"
-            if not export_path.parent.exists():
-                print(self.localizer.get_string(406).format(export_path.parent))
-                return False, self.main_app.df
-
-            export_path.parent.mkdir(parents=True, exist_ok=True)
-            if file_format == "csv":
-                self.main_app.df.to_csv(export_path, index=False)
-            elif file_format == "xlsx":
-                self.main_app.df.to_excel(export_path, index=False, engine="openpyxl")
-            else:
-                print(self.localizer.get_string(37))
-                return False, self.main_app.df
-
-            if export_path.exists():
-                print(self.localizer.get_string(38).format(export_path))
-                return True, self.main_app.df
-
-            print(self.localizer.get_string(404))
-            return False, self.main_app.df
-        except Exception as e:
-            print(f"{self.localizer.get_string(39)}: {str(e)}")
-            return False, self.main_app.df    
+            if self.main_app.df.empty:
+                raise ValueError("Сначала загрузите данные.")
+            path = input("Путь экспорта CSV или XLSX: ").strip()
+            export(self.main_app.df, path)
+            return True, self.main_app.df
+        except Exception as error:
+            print(f"Не удалось экспортировать данные: {error}")
+            return False, pd.DataFrame()

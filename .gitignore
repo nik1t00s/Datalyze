@@ -190,3 +190,10 @@ __pycache__
 
 # Generated caches
 *.pyc.*
+
+node_modules/
+.build-env/
+renderer/
+Datalyze.lnk
+test-results/
+playwright-report/
